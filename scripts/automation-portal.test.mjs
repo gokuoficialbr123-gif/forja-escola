@@ -19,7 +19,9 @@ for(const mobile of [false,true]) test('admin portal observes real status contra
   const summary={ok:true,controls:{configuration:true,reprocess:true},
     integrations:{sheets:{state:'falha',error:'SHEETS_API_INDISPONIVEL'},calendar:{state:'configurado'},
       n8n:{state:'desativado'},whatsapp:{state:'configuracao_pendente'}},
-    metrics:{accepted:3,delivered:1,failed:2,pending:1},review:[]};
+    metrics:{accepted:3,delivered:1,failed:2,pending:1},
+    locations:{items:[{date:'2026-12-01',time:'14:00',needsMeet:true}],partial:false},
+    review:[{id:'EVENTO_FICTICIO',date:'2026-12-01',time:'13:00',reason:'Justificativa fictícia protegida'}]};
   await f.page.route('https://forja-api-m1kq.onrender.com/admin/automacao**',route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const headers={'Access-Control-Allow-Origin':f.origin,'Access-Control-Allow-Headers':'authorization,content-type',
@@ -41,6 +43,8 @@ for(const mobile of [false,true]) test('admin portal observes real status contra
   await f.page.getByText('Professor sintético',{exact:true}).waitFor();
   assert.match(await f.page.locator('[data-auto-area]').innerText(),/Mensagens aceitas pela API/);
   assert.match(await f.page.locator('[data-auto-area]').innerText(),/Mensagens entregues/);
+  assert.match(await f.page.locator('[data-auto-area]').innerText(),/Google Meet ausente ou inválido/);
+  assert.match(await f.page.locator('[data-auto-area]').innerText(),/Justificativa fictícia protegida/);
   await f.page.getByRole('button',{name:'Reprocessar Sheets'}).click();
   await f.page.waitForFunction(()=>document.body.textContent.includes('Reprocessamento do Sheets enfileirado.'));
   assert.deepEqual(calls.filter(([,method])=>method!=='GET'),[['/admin/automacao/cadastros/TEST_UID/reprocessar','POST']]);

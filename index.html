@@ -9495,7 +9495,7 @@ body:has(#workspaceContent .forja2-agenda) #fixedWeekNotice{flex-basis:100%;font
   }
 
   function overview(current) {
-    const {integrations,metrics,review,controls} = current.summary;
+    const {integrations,metrics,review,controls,locations} = current.summary;
     const card = (name,item,last) => `<article class="secretary-d-kpi"><strong style="font-size:1rem">${status(item.state)}</strong>
       <span>${name}</span><small>${esc(date(last))}</small>${item.error?'<small>'+esc(item.error)+'</small>':''}</article>`;
     return `<section class="secretary-d-kpis" aria-label="Integrações">
@@ -9507,6 +9507,10 @@ body:has(#workspaceContent .forja2-agenda) #fixedWeekNotice{flex-basis:100%;font
       <section class="secretary-d-kpis" aria-label="Indicadores">${Object.entries(metricLabels).map(([key,label]) =>
         `<article class="secretary-d-kpi"><strong>${Number.isSafeInteger(metrics[key])?metrics[key]:'—'}</strong><span>${label}</span></article>`).join('')}</section>
       ${table(current)}
+      ${Array.isArray(locations?.items) ? '<section class="card"><h3>Localização ou Meet pendente nas próximas 48 horas</h3>'+
+        (locations.items.length ? '<ul>'+locations.items.map(item=>'<li>'+esc(item.date)+' às '+esc(item.time)+
+          ' · '+(item.needsMeet?'Google Meet ausente ou inválido':'Endereço ausente ou inválido')+'</li>').join('')+'</ul>' :
+          '<p>Nenhuma pendência encontrada.</p>')+(locations.partial?'<p>A consulta retornou uma lista parcial.</p>':'')+'</section>' : ''}
       <section class="card"><h3>Justificativas aguardando análise</h3>${review.length ? review.map(event =>
         `<article><p><strong>${esc(event.date)} ${esc(event.time)}</strong></p><p>${esc(event.reason || 'Justificativa indisponível')}</p>
           ${controls.configuration&&event.reason?`<button class="small-btn" data-auto-reviewed="${esc(event.id)}">Marcar como analisada</button>`:''}</article>`).join('') : '<p>Nenhuma justificativa aguardando análise.</p>'}
