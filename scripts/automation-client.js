@@ -68,7 +68,10 @@
           ' · '+(item.needsMeet?'Google Meet ausente ou inválido':'Endereço ausente ou inválido')+'</li>').join('')+'</ul>' :
           '<p>Nenhuma pendência encontrada.</p>')+(locations.partial?'<p>A consulta retornou uma lista parcial.</p>':'')+'</section>' : ''}
       <section class="card"><h3>Justificativas aguardando análise</h3>${review.length ? review.map(event =>
-        `<article><p><strong>${esc(event.date)} ${esc(event.time)}</strong></p><p>${esc(event.reason || 'Justificativa indisponível')}</p>
+        `<article><p><strong>${esc(event.date)} ${esc(event.time)}</strong></p>
+          ${event.student ? '<p>Aluno: '+esc(event.student)+'</p>' : ''}
+          ${event.teacher ? '<p>Professor: '+esc(event.teacher)+'</p>' : ''}
+          <p>${esc(event.reason || 'Justificativa indisponível')}</p>
           ${controls.configuration&&event.reason?`<button class="small-btn" data-auto-reviewed="${esc(event.id)}">Marcar como analisada</button>`:''}</article>`).join('') : '<p>Nenhuma justificativa aguardando análise.</p>'}
       </section>`;
   }

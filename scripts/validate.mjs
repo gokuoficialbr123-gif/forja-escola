@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 export const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const referenceVersion = '6.31.1-secretaria-drawer-fluido';
-export const referenceSha256 = 'b8905178a02124a7c4f4fd9285d139379c906bdb62d81db792b5d08134669968';
+export const referenceSha256 = 'b0fc2f36e3106f2643c39159d131838b770af381a2e5afe5b98789fb52ee8b96';
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
 // Public ownership proof: preserve the exact bytes, including no final newline.
 export const googleVerificationFile = 'googleaaf1dd5c13d03a74.html';
