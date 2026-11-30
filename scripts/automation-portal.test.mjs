@@ -82,6 +82,12 @@ test('public cancellation opens a single occurrence, strips fragment, and requir
       {ok:true,googleSyncStatus:'cancelamento_pendente'};
     return route.fulfill({headers,json});
   });
+  await f.page.goto(f.origin+'/cancelar/#token=invalido');
+  await f.page.getByRole('status').filter({hasText:'Link inválido, expirado ou aula alterada.'}).waitFor();
+  assert.equal(await f.page.getByRole('button',{name:'Confirmar desmarcação'}).isVisible(),false);
+  assert.equal(new URL(f.page.url()).hash,'');
+  assert.equal(requests.length,0);
+  await f.page.goto('about:blank');
   await f.page.goto(f.origin+'/cancelar/#token='+token);
   await f.page.getByText('Aluno sintético',{exact:true}).waitFor();
   assert.equal(new URL(f.page.url()).hash,'');

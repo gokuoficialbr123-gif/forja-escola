@@ -3381,6 +3381,14 @@ body.v630-drawer-open{overflow:hidden}
 @media(max-width:370px){#forjaNewUserDialog .nu-grid{grid-template-columns:minmax(0,1fr)}#forjaNewUserDialog .nu-profile small{font-size:9px}#forjaNewUserDialog .nu-profile-icon{width:24px;flex-basis:24px}}
 </style>
 
+<style id="forja-agenda-mobile-navigation">
+/* Keep the calendar's last row above the fixed mobile navigation. */
+@media (max-width: 900px) {
+  body #workspaceContent:has(.v629-secretary-agenda.forja2-agenda .v621-month-grid) {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+</style>
 </head>
 <body>
 <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
