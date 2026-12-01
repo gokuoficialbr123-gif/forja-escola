@@ -1,0 +1,6 @@
+/* Keep the calendar's last row above the fixed mobile navigation. */
+@media (max-width: 900px) {
+  body #workspaceContent:has(.v629-secretary-agenda.forja2-agenda .v621-month-grid) {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}

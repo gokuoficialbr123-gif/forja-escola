@@ -12,7 +12,7 @@ const {chromium}=await import(pathToFileURL(resolve(process.env.FORJA_PLAYWRIGHT
 before(async()=>browser=await chromium.launch({headless:true,executablePath:process.env.FORJA_CHROMIUM_PATH}));after(()=>browser?.close());
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('exact reversible boundary preserves optimized login and all older integrity guards',()=>{assert.equal(createHash('sha256').update(withoutAgendaIntelligence(html)).digest('hex'),'9643749053f34ab0213512a724fb3949fabc5ae33b6bfdc33056f8f2a3d9234a');assert.throws(()=>withoutAgendaIntelligence(html.replace('AGENDA_RESULT_INVALID','TAMPERED')),/boundary/);});
-async function fixture(t,{role='admin',mobile=false,mode='free',clock=false}={}){
+async function fixture(t,{role='admin',mobile=false,mode='free',clock=false,clockStart}={}){
  const f=await performancePortal({browser,...buildHostingArtifact(),requestDelay:5,secondaryDelay:5,role,mobile}),p=f.page;let current=mode,count=0,release=null,held=false;
  await p.route('**/agenda/snapshot?**',async route=>{
   count++;const request=new URL(route.request().url()),from=request.searchParams.get('from'),to=request.searchParams.get('to'),ids=request.searchParams.getAll('professionalId'),chosen=current;
@@ -23,7 +23,7 @@ async function fixture(t,{role='admin',mobile=false,mode='free',clock=false}={})
   if(chosen==='network')return route.abort();if(['quota','forbidden'].includes(chosen))return route.fulfill({status:chosen==='quota'?429:403,headers:{'Access-Control-Allow-Origin':f.origin},contentType:'application/json',body:'{"error":"Consulta simulada indisponível"}'});
   return route.fulfill({headers:{'Access-Control-Allow-Origin':f.origin},contentType:'application/json',body:JSON.stringify(body)}).catch(()=>{});
  });
- t.after(async()=>{await f.context.setOffline(true);await f.context.unrouteAll({behavior:'ignoreErrors'});await p.unrouteAll({behavior:'ignoreErrors'});await f.close()});if(clock){const initial=new Date();await p.clock.install({time:initial});await p.clock.pauseAt(new Date(initial.getTime()+60000));}await p.evaluate(()=>{const Native=BroadcastChannel;window.fixtureBroadcastNames=[];window.fixtureBroadcastClosed=0;window.BroadcastChannel=class extends Native{constructor(name){super(name);fixtureBroadcastNames.push(name)}close(){fixtureBroadcastClosed++;return super.close()}};});await f.login();await p.waitForFunction(()=>state.profile&&!state.loading);const request=nextSnapshot(p);await p.evaluate(()=>navigate('agenda'));await ready(p,{request});
+ t.after(async()=>{await f.context.setOffline(true);await f.context.unrouteAll({behavior:'ignoreErrors'});await p.unrouteAll({behavior:'ignoreErrors'});await f.close()});if(clock){const initial=new Date(clockStart??Date.now());await p.clock.install({time:initial});await p.clock.pauseAt(new Date(initial.getTime()+60000));}await p.evaluate(()=>{const Native=BroadcastChannel;window.fixtureBroadcastNames=[];window.fixtureBroadcastClosed=0;window.BroadcastChannel=class extends Native{constructor(name){super(name);fixtureBroadcastNames.push(name)}close(){fixtureBroadcastClosed++;return super.close()}};});await f.login();await p.waitForFunction(()=>state.profile&&!state.loading);const request=nextSnapshot(p);await p.evaluate(()=>navigate('agenda'));await ready(p,{request});
  return {...f,setMode:x=>current=x,count:()=>count,holdNext:()=>held=true,release:()=>release?.()};
 }
 for(const role of ['admin','teacher'])for(const mode of ['all-day','school','partial','expired'])test(`${role}: ${mode} never offers false green; unknown differs from confirmed blocking`,async t=>{
@@ -178,7 +178,9 @@ async function clickListeners(f,expression){
 }
 
 for(const mobile of [false,true])for(const view of ['day','week','month'])test(`green slot uses official drawer before/after five polls ${mobile?'mobile':'desktop'} ${view}`,async t=>{
- const f=await fixture(t,{mobile,clock:true,mode:view==='day'?'short':'free'}),p=f.page;
+ // Keep the last November row that was covered by the fixed mobile navigation in CI.
+ const clockStart=mobile&&view==='month'?'2026-11-29T20:00:00Z':undefined;
+ const f=await fixture(t,{mobile,clock:true,clockStart,mode:view==='day'?'short':'free'}),p=f.page;
  let linkReads=0,releasePost,startPost;const posts=[],postStarted=new Promise(resolve=>startPost=resolve),postGate=new Promise(resolve=>releasePost=resolve);
  t.after(()=>releasePost());
  await p.route('**/admin/aluno-materias',async route=>{
@@ -186,7 +188,8 @@ for(const mobile of [false,true])for(const view of ['day','week','month'])test(`
  });
  await p.route('**/profissionais/disponibilidade?**',async route=>{
   const q=new URL(route.request().url()).searchParams,date=q.get('data'),duration=Number(q.get('duracaoMinutos')),end=duration===30?'09:30':'10:00';
-  await route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':f.origin},body:JSON.stringify({availabilityPolicy:'confirmed-week-v2',bookingSafetyPolicy:'future-live-google-v1',centralBookingPolicy:'central-booking-fail-closed-v1',serverNow:new Date().toISOString(),items:[{uid:q.get('professionalId'),googleVerification:{status:'verified'},slots:[{inicio:'09:00',fim:end,startAt:date+'T09:00:00-03:00',endAt:date+'T'+end+':00-03:00',status:'disponivel'}]}]})});
+  const serverNow=await p.evaluate(()=>new Date().toISOString());
+  await route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':f.origin},body:JSON.stringify({availabilityPolicy:'confirmed-week-v2',bookingSafetyPolicy:'future-live-google-v1',centralBookingPolicy:'central-booking-fail-closed-v1',serverNow,items:[{uid:q.get('professionalId'),googleVerification:{status:'verified'},slots:[{inicio:'09:00',fim:end,startAt:date+'T09:00:00-03:00',endAt:date+'T'+end+':00-03:00',status:'disponivel'}]}]})});
  });
  await p.route('**/aulas',async route=>{
   if(route.request().method()!=='POST')return route.fallback();
