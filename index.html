@@ -9639,6 +9639,186 @@ body:has(#workspaceContent .forja2-agenda) #fixedWeekNotice{flex-basis:100%;font
     if (refresh) refresh.onclick = () => load(current);
   };
 })();
+
+(() => {
+  const endpoint = '/notificacoes/secretaria/push';
+  const storageKey = 'forja-secretaria-push';
+  const worker = '/forja-secretaria-push-sw.js';
+  const workerScope = '/forja-secretaria-push/';
+  const cacheName = 'forja-secretaria-push-v1';
+  const enabledKey = '/_forja/secretaria-push-enabled';
+  const compatible = () => window.isSecureContext && !!window.Notification && !!window.PushManager &&
+    !!navigator.serviceWorker && !!window.caches;
+  const opted = () => {
+    try { return JSON.parse(localStorage.getItem(storageKey)); } catch { return null; }
+  };
+  const proof = scope => state.role === 'admin' && forjaSessionCurrent(scope);
+  let sdkPromise, enrolling, renewGeneration, listLoad, pageRefresh;
+  async function getSdk() {
+    return sdkPromise ??= Promise.all([
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js'),
+    ]).then(async ([apps,messaging]) => {
+      if (!await messaging.isSupported()) throw new Error('PUSH_INCOMPATIVEL');
+      const name = 'forja-secretaria-push';
+      const app = apps.getApps().find(item => item.name === name) ||
+        apps.initializeApp(firebase.app().options,name);
+      return {service:messaging.getMessaging(app),api:messaging};
+    }).catch(error=>{sdkPromise=undefined;throw error;});
+  }
+
+  async function removeLocal() {
+    try { localStorage.removeItem(storageKey); } catch {}
+    if (!compatible()) return;
+    const cache = await caches.open(cacheName);
+    await cache.delete(enabledKey);
+    const registration = await navigator.serviceWorker.getRegistration(workerScope);
+    const notices = await registration?.getNotifications();
+    for (const notice of notices || []) if (notice.tag.startsWith('forja-aviso-')) notice.close();
+  }
+
+  async function disable(scope) {
+    const saved = opted();
+    if (!saved || saved.uid !== scope?.uid) return;
+    await removeLocal().catch(()=>{});
+    const abort = AbortSignal.timeout(3500);
+    const revoke = api(endpoint,{method:'DELETE',body:{fid:saved.fid},session:scope,signal:abort});
+    const unsubscribe = (async()=>{
+      try {const {service,api:messaging}=await getSdk();await messaging.unregister(service);return;} catch {}
+      const registration=await navigator.serviceWorker?.getRegistration(workerScope);
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) await subscription.unsubscribe();
+    })();
+    await Promise.race([Promise.allSettled([revoke,unsubscribe]), new Promise(resolve=>setTimeout(resolve,3600))]);
+  }
+
+  function enable(scope, {restore=false} = {}) {
+    if (enrolling?.generation === scope.generation) return enrolling.promise;
+    const promise = (async()=>{
+      if (!compatible()) throw new Error('PUSH_INCOMPATIVEL');
+      const old = opted();
+      if (restore && (old?.uid !== scope.uid || Notification.permission !== 'granted')) return;
+      const permission = restore ? Notification.permission : await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('PUSH_PERMISSAO');
+      forjaAssertSession(scope);
+      const config = await api(endpoint,{session:scope});
+      if (!config.disponivel) throw new Error('PUSH_INDISPONIVEL');
+      const {service,api:messaging} = await getSdk();
+      const registration = await navigator.serviceWorker.register(worker,{scope:workerScope,updateViaCache:"none"});
+      forjaAssertSession(scope);
+      try {
+        const fid = await new Promise((resolve,reject)=>{
+          const timer = setTimeout(()=>{stop();reject(new Error('PUSH_INDISPONIVEL'));},12000);
+          const stopListening = messaging.onRegistered(service, value=>{stop();resolve(value);});
+          const stop = () => {clearTimeout(timer);stopListening();};
+          messaging.register(service,{vapidKey:config.vapidKey,serviceWorkerRegistration:registration})
+            .catch(error=>{stop();reject(error);});
+        });
+        forjaAssertSession(scope);
+        await api(endpoint,{method:'POST',body:{fid,...(old?.uid === scope.uid && old.fid !== fid ? {anterior:old.fid} : {})},
+          session:scope});
+        forjaAssertSession(scope);
+        localStorage.setItem(storageKey,JSON.stringify({uid:scope.uid,fid}));
+        await (await caches.open(cacheName)).put(enabledKey,new Response('ok'));
+      } catch (error) {
+        if (!restore) {
+          await removeLocal().catch(()=>{});
+          await messaging.unregister(service).catch(()=>{});
+        }
+        throw error;
+      }
+    })().finally(()=>{if (enrolling?.promise === promise) enrolling=undefined;});
+    enrolling = {generation:scope.generation,promise};
+    return promise;
+  }
+
+  async function refresh(scope) {
+    if (!proof(scope) || document.visibilityState==='hidden' || listLoad?.generation===scope.generation) return;
+    listLoad = scope;
+    try {
+      const data = await api('/notificacoes?minhas=1',{session:scope});
+      if (!proof(scope) || !Array.isArray(data.items)) return;
+      const previous = state.notifications.filter(item=>item.destinatarioId===scope.uid);
+      const alreadyRead = new Map(previous.filter(item=>item.lida).map(item=>[item.id,item]));
+      const own = data.items.map(item=>!item.lida && alreadyRead.has(item.id) ? alreadyRead.get(item.id) : item);
+      state.notifications = [...own,...state.notifications.filter(item=>item.destinatarioId!==scope.uid)]
+        .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+      const unread = own.filter(item=>!item.lida).length;
+      const badge = document.getElementById('notifBadge');
+      if (badge) {badge.textContent=String(unread);badge.classList.toggle('zero',unread===0);}
+      if (state.page==='notificacoes' && JSON.stringify(own)!==JSON.stringify(previous)) renderPage();
+    } catch {} finally {if (listLoad===scope) listLoad=undefined;}
+  }
+
+  const originalNotifications = notificationsPage;
+  notificationsPage = function() {
+    const html = originalNotifications();
+    if (state.role !== 'admin') return html;
+    const unread=state.notifications.filter(item=>item.destinatarioId===state.user?.uid&&!item.lida).length;
+    const count='<p role="status">'+unread+' '+(unread===1?'aviso seu não lido':'avisos seus não lidos')+'</p>';
+    return html.replace('<section class="notification-center">',
+      count+'<div data-secretaria-push-controls></div><section class="notification-center">');
+  };
+
+  async function controls(scope,area) {
+    if (!area || !compatible()) return;
+    try {
+      const config=await api(endpoint,{session:scope});
+      if (!proof(scope) || !area.isConnected || !config.disponivel) return;
+      const button=document.createElement('button');
+      const status=document.createElement('span');
+      button.type='button';button.className='btn ghost';
+      status.setAttribute('role','status');
+      const label=()=>{button.textContent=opted()?.uid===scope.uid?'Desativar avisos neste dispositivo':'Ativar avisos neste dispositivo';};
+      label();
+      area.replaceChildren(button,status);
+      button.onclick=async()=>{
+        button.disabled=true;
+        try {
+          if (opted()?.uid===scope.uid) {await disable(scope);status.textContent='Avisos desativados neste dispositivo.';}
+          else {await enable(scope);status.textContent='Avisos ativados neste dispositivo.';}
+        } catch (error) {
+          status.textContent=error.message==='PUSH_PERMISSAO'?'Permita notificações nas configurações do navegador.':
+            'Não foi possível registrar os avisos neste dispositivo. Os avisos continuam disponíveis no painel.';
+        } finally {if(proof(scope)){label();button.disabled=false;}}
+      };
+    } catch {}
+  }
+
+  const originalLogout=executeLogout;
+  executeLogout=async function(...args) {
+    const scope=forjaCaptureSession();
+    if (proof(scope)) await disable(scope);
+    return originalLogout(...args);
+  };
+  const originalBind=bindPage;
+  bindPage=function(...args) {
+    originalBind(...args);
+    const scope=forjaCaptureSession();
+    if (!proof(scope)) {clearInterval(pageRefresh);pageRefresh=undefined;return;}
+    if (!pageRefresh) pageRefresh=setInterval(()=>void refresh(forjaCaptureSession()),60_000);
+    if (renewGeneration!==scope.generation) {
+      renewGeneration=scope.generation;
+      if (opted()?.uid===scope.uid) void enable(scope,{restore:true}).catch(()=>{});
+    }
+    if (state.page==='notificacoes') void controls(scope,document.querySelector('[data-secretaria-push-controls]'));
+    const url=new URL(location.href);
+    if (url.searchParams.get('avisos')==='1') {
+      url.searchParams.delete('avisos');history.replaceState(history.state,'',url);
+      queueMicrotask(()=>{if (proof(scope)) {navigate('notificacoes');void refresh(scope);}});
+    }
+  };
+
+  navigator.serviceWorker?.addEventListener?.('message', event=>{
+    if (event.source?.scriptURL!==new URL(worker,location.origin).href) return;
+    const scope=forjaCaptureSession();
+    if (!proof(scope)) return;
+    if (event.data?.type==='forja-secretaria-push-open') navigate('notificacoes');
+    if (['forja-secretaria-push-open','forja-secretaria-push-refresh'].includes(event.data?.type)) void refresh(scope);
+  });
+  window.addEventListener('focus',()=>void refresh(forjaCaptureSession()));
+  document.addEventListener('visibilitychange',()=>void refresh(forjaCaptureSession()));
+})();
 </script>
 </body>
 </html>

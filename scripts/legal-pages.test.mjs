@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {rootDir, sha256, googleVerificationFile, cancellationPage} from './validate.mjs';
 import {legalFiles, legalReviewStatus, legalNavigation, portalBeforeLegalSha256, withoutLegalNavigation, validateLegalPages} from './legal-pages.mjs';
-import {prepareHosting} from './prepare-hosting.mjs';
+import {prepareHosting,secretaryPushWorker} from './prepare-hosting.mjs';
 import {verifyLegalPages} from './verify-legal-pages.mjs';
 
 const html = readFileSync(join(rootDir,'index.html'),'utf8');
@@ -23,14 +23,14 @@ test('portal completo, scripts, CSS, API e formulários iguais ao main; somente 
 });
 test('artefato permite somente os arquivos públicos explícitos, sem documentos ou credenciais',t=>{
   const root=mkdtempSync(join(tmpdir(),'forja-legal-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
-  for(const file of ['index.html','firebase.json','.firebaserc',googleVerificationFile,cancellationPage,...legalFiles]) {
+  for(const file of ['index.html','firebase.json','.firebaserc',googleVerificationFile,cancellationPage,secretaryPushWorker,...legalFiles]) {
     mkdirSync(dirname(join(root,file)),{recursive:true});copyFileSync(join(rootDir,file),join(root,file));
   }
   writeFileSync(join(root,'nao-publicar.json'),'documento privado de fixture');
   const artifact=prepareHosting(root);
   const files=readdirSync(join(root,'.firebase-public'),{recursive:true}).map(x=>x.replace(/\\/g,'/')).filter(x=>x.includes('.')&&x!=='assets').sort();
-  assert.deepEqual(files,['index.html',googleVerificationFile,cancellationPage,...legalFiles,...artifact.staticResources.map(r=>r.file)].sort());
-  for(const file of [...legalFiles,cancellationPage]) assert.equal(sha256(readFileSync(join(root,'.firebase-public',file))),sha256(readFileSync(join(root,file))));
+  assert.deepEqual(files,['index.html',googleVerificationFile,cancellationPage,secretaryPushWorker,...legalFiles,...artifact.staticResources.map(r=>r.file)].sort());
+  for(const file of [...legalFiles,cancellationPage,secretaryPushWorker]) assert.equal(sha256(readFileSync(join(root,'.firebase-public',file))),sha256(readFileSync(join(root,file))));
   writeFileSync(join(root,'privacidade/index.html'),readFileSync(join(root,'privacidade/index.html'),'utf8').replace('</body>','<script>console.log("injetado")</script></body>'));
   assert.throws(()=>validateLegalPages(root),/não executam scripts/);
 });

@@ -15,7 +15,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { rootDir, referenceVersion, referenceSha256, sha256, validate, validateInlineScripts, googleVerificationFile, googleVerificationContent, validateGoogleVerification, cancellationPage } from './validate.mjs';
-import { buildHostingArtifact, hostingOptionsFromArgs, prepareHosting, productionApiUrl } from './prepare-hosting.mjs';
+import { buildHostingArtifact, hostingOptionsFromArgs, prepareHosting, productionApiUrl, secretaryPushWorker } from './prepare-hosting.mjs';
 import { verifyHosting, verifyGoogleVerification } from './verify-hosting.mjs';
 import { previewApiFromEvent, previewConfigFromEvent, validatePreviewApiUrl } from './preview-config.mjs';
 import { assertVaryOrigin, verifyPreviewHealth, previewVersion, productionVersion, assertPreviewIsolation } from './verify-preview-backend.mjs';
@@ -25,7 +25,7 @@ const deployed=buildHostingArtifact().bytes;
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'forja-pipeline-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const file of ['index.html', 'firebase.json', '.firebaserc',googleVerificationFile,cancellationPage,...legalFiles]) { mkdirSync(dirname(join(root,file)),{recursive:true});copyFileSync(join(rootDir,file),join(root,file)); }
+  for (const file of ['index.html', 'firebase.json', '.firebaserc',googleVerificationFile,cancellationPage,secretaryPushWorker,...legalFiles]) { mkdirSync(dirname(join(root,file)),{recursive:true});copyFileSync(join(rootDir,file),join(root,file)); }
   return root;
 }
 
@@ -64,8 +64,9 @@ test('artefato contém somente o HTML e sua preparação é repetível', t => {
   prepareHosting(root);
   writeFileSync(join(root, '.firebase-public', 'nao-publicar.txt'), 'documentação');
   prepareHosting(root);
-  assert.deepEqual(readdirSync(join(root, '.firebase-public')), ['assets','cancelar', googleVerificationFile, 'index.html', 'privacidade', 'termos']);
+  assert.deepEqual(readdirSync(join(root, '.firebase-public')), ['assets','cancelar',secretaryPushWorker, googleVerificationFile, 'index.html', 'privacidade', 'termos']);
   assert.ok(readFileSync(join(root, '.firebase-public', 'index.html')).equals(deployed));
+  assert.deepEqual(readFileSync(join(root,'.firebase-public',secretaryPushWorker)),readFileSync(join(root,secretaryPushWorker)));
 });
 test('Search Console: nome exato, bytes sem newline e arquivo preservado ao recriar o artefato', t => {
   const root=fixture(t);
