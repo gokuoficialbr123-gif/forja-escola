@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { rootDir, sha256, validate, validateInlineScripts, googleVerificationFile, cancellationPage } from './validate.mjs';
 import { validatePreviewApiUrl } from './preview-config.mjs';
 
+export const secretaryPushWorker = 'forja-secretaria-push-sw.js';
 export const productionApiUrl = 'https://forja-api-m1kq.onrender.com';
 
 export function buildHostingArtifact(root = rootDir, { previewApiUrl, invitationDemo=false } = {}) {
@@ -51,6 +52,9 @@ export function prepareHosting(root = rootDir, options = {}) {
   writeFileSync(join(output, googleVerificationFile), readFileSync(join(root, googleVerificationFile)));
   for(const file of legalFiles) { mkdirSync(dirname(join(output,file)),{recursive:true});writeFileSync(join(output,file),readFileSync(join(root,file))); }
   if(result.target==='production'){
+    const workerSource=readFileSync(join(root,secretaryPushWorker));
+    validateInlineScripts('<script>'+workerSource.toString('utf8')+'</script>');
+    writeFileSync(join(output,secretaryPushWorker),workerSource);
     const file=join(output,cancellationPage);
     mkdirSync(dirname(file),{recursive:true});
     writeFileSync(file,readFileSync(join(root,cancellationPage)));
@@ -58,7 +62,7 @@ export function prepareHosting(root = rootDir, options = {}) {
   for(const resource of resources){assert.match(resource.file,/^assets\/forja-image-[a-f0-9]{64}\.webp$/);mkdirSync(dirname(join(output,resource.file)),{recursive:true});writeFileSync(join(output,resource.file),resource.bytes);}
   const expectedAssets=[...legalFiles.filter(f=>f.startsWith('assets/')).map(f=>f.slice(7)),...resources.map(r=>r.file.slice(7))].sort();
   assert.deepEqual(readdirSync(join(output,'assets')).sort(),expectedAssets,'Hosting assets must match the exact derived allowlist.');
-  assert.deepEqual(readdirSync(output), ['assets',...(result.target==='production'?['cancelar']:[]),googleVerificationFile,'index.html','privacidade','termos']);
+  assert.deepEqual(readdirSync(output), ['assets',...(result.target==='production'?['cancelar']:[]),...(result.target==='production'?[secretaryPushWorker]:[]),googleVerificationFile,'index.html','privacidade','termos']);
   assert.ok(bytes.equals(readFileSync(join(output, 'index.html'))));
   return result;
 }
